@@ -63,6 +63,11 @@ data "aws_iam_policy_document" "cicd_role" {
       "ecr:UploadLayerPart",
       "ecr:CompleteLayerUpload",
       "ecr:PutImage",
+      "ecs:RegisterTaskDefinition",
+      "ecs:DescribeTaskDefinition",
+      "iam:PassRole",
+      "scheduler:GetSchedule",
+      "scheduler:UpdateSchedule,"
     ]
     resources = ["arn:aws:ecr:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:repository/${var.ecr_repository_name}"]
   }
