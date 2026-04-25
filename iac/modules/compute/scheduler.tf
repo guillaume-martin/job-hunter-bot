@@ -33,4 +33,8 @@ resource "aws_scheduler_schedule" "this" {
       }
     }
   }
+
+  lifecycle {
+    ignore_changes = [target]
+  }
 }
