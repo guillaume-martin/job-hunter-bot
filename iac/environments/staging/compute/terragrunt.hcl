@@ -61,7 +61,7 @@ dependency "logging" {
 inputs = {
     # Task Definition Settings
     ecr_name                     = dependency.registry.outputs.repository_name
-    ecr_tag                      = "staging"
+    ecr_tag                      = include.root.locals.environment
 
     task_cpu                    = 512
     task_definition_environment = templatefile("${dirname(find_in_parent_folders("root.hcl"))}/component_vars/task_definition_environment.json", { env = local.td_env })
