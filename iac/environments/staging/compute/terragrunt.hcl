@@ -23,14 +23,6 @@ terraform {
   source = include.component_vars.locals.source_loc
 }
 
-dependency "cicd" {
-  config_path = "../../global/cicd"
-  mock_outputs_allowed_terraform_commands = ["validate", "init", "plan"]
-  mock_outputs = {
-    cicd_role_arn = "arn:aws:iam::123456789012:role/mock-cicd-role"
-  }
-}
-
 dependency "networking" {
   config_path = "${dirname(get_terragrunt_dir())}/networking"
     mock_outputs_allowed_terraform_commands = ["validate", "init", "plan"]
