@@ -14,5 +14,5 @@ inputs = {
   # The default allowed subs are `refs/heads/main` to allow GitHub Actions
   # workflows running on the main branch to assume the role. You can add
   # additional subs (e.g., for other branches or environments) as needed.
-  # github_allowed_subs = []
+  github_allowed_subs = ["ref:refs/heads/main", "ref:refs/heads/staging"]
 }
