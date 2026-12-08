@@ -1,7 +1,7 @@
 import json
 import logging
 import urllib
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from bs4 import BeautifulSoup
@@ -60,7 +60,7 @@ class RemotiveScraper(BaseScraper):
         return job_element.get("url", "unknown")
 
     def extract_date_published(self, job_element):
-        utc_pub_date = datetime.utcfromtimestamp(job_element["publication_date"])
+        utc_pub_date = datetime.fromtimestamp(job_element["publication_date"], UTC)
         date_published = datetime.strftime(utc_pub_date, "%Y-%m-%d")
         return date_published
 
