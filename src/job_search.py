@@ -123,7 +123,13 @@ def find_jobs(searches):
             logger.info("Extracting job descriptions...")
             for job in scraper.jobs:
                 if "description" not in job or not job["description"]:
-                    description = scraper.extract_job_description(job["url"])
+                    try:
+                        description = scraper.extract_job_description(job["url"])
+                    except Exception as e:
+                        logger.exception(
+                            f"Failed to extract description for {job['url']}: {e}"
+                        )
+                        description = ""
                     job["description"] = description
 
             logger.info(f"Found {len(scraper.jobs)} jobs on {site} for term '{term}'")
