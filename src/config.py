@@ -4,9 +4,13 @@ Configuration class for job search parameters and settings.
 
 import logging
 import os
+from pathlib import Path
 from typing import Any
 
 import yaml
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parent / ".env")
 
 logger = logging.getLogger(__name__)
 

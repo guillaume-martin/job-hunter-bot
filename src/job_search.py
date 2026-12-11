@@ -7,14 +7,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
-from dotenv import load_dotenv
-
 from .ai_analyzer import AIAnalyzer
 from .config import Config
 from .mailer import send_email
 from .scrapers.scraper_factory import get_scraper
-
-load_dotenv("src/.env")
 
 DATE = datetime.strftime(datetime.now(), "%Y-%m-%d")
 
