@@ -31,7 +31,7 @@ inputs = {
   repository_type = "private"
 
   # Image mutability (prevent tag overwriting)
-  repository_image_tag_mutability = "IMMUTABLE"
+  repository_image_tag_mutability = "MUTABLE"
 
   # Scan images on push
   repository_image_scan_on_push = true
