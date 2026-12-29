@@ -3,6 +3,8 @@
 import logging
 import logging.config
 import os
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
@@ -81,56 +83,61 @@ def _save_jobs_to_file(jobs: list[dict], suffix: str, date: str) -> None:
         logger.exception(f"Failed to write to file {full_path}: {e}")
 
 
-def find_jobs(searches):
-    """Find jobs from search terms on multiple web sites
-        The jobs are stored in a list of dictionaries.
-        Each dictionary is a job post:
-        {
-            "company": "Acme, Inc.",
-            "title": "Director of Engineering",
-            "url": "https://remotive.io/dir-engineer",
-            "date_published": "2020-11-12"
-        }
+def _run_site_scraper(site: str, term: str) -> list[dict]:
+    """Fetch and filter one search using a fresh scraper."""
+    logger.info("Searching %s for '%s'...", site, term)
+    scraper = get_scraper(site)
+    scraper.get_jobs(term)
+    scraper.remove_older_jobs(Config.SINCE)
+    for job in scraper.jobs:
+        if not job.get("description"):
+            job["description"] = scraper.extract_job_description(job["url"])
 
-    Parameters
-    ----------
-    searches: list
-        List of keywords to search for on the different job boards.
+    logger.info("Found %d jobs on %s for '%s'", len(scraper.jobs), site, term)
+    return scraper.jobs
 
-    Returns
-    -------
-    list
-        A list of jobs saved as dictionaries wchich keys are "company", "title",
-        "date_published", "url"
+
+def find_jobs_parallel(
+    searches: Iterable[str], max_workers: int | None = None
+) -> list[dict]:
+    """Search independent boards concurrently, by default one worker per board.
+
+    Run each board's terms in order to avoid overlapping cache reads and writes.
+    A failed search does not discard other results.
     """
-    jobs = []
+    # Reserve one slot per search in the original order. remove_duplicates
+    # keeps the first match, so completion order must not decide which job wins.
+    batches: list[list[dict]] = []
+    by_site: dict[str, list[tuple[int, str, str]]] = {}
+    # YAML can parse an unquoted 104 as an integer.
+    sites = [str(site) for site in Config.SITES]
     for term in searches:
-        logger.info(f"=============== {term} ===============")
+        for site in sites:
+            by_site.setdefault(site.lower(), []).append((len(batches), site, term))
+            batches.append([])
 
-        for site in Config.SITES:
-            logger.info("-" * 20)
-            logger.info(f"Searching jobs on {site}...")
-            scraper = get_scraper(site)
-            if site.lower() == "workingnomads":
-                scraper.since = Config.SINCE
-            scraper.get_jobs(term)
+    if not by_site:
+        return []
 
-            # Remove older jobs
-            logger.info(f"Removing jobs older than {Config.SINCE} days...")
-            scraper.remove_older_jobs(Config.SINCE)
+    def run_site(tasks: list[tuple[int, str, str]]) -> None:
+        for index, site, term in tasks:
+            try:
+                batches[index] = _run_site_scraper(site, term)
+            except Exception:
+                logger.exception("Failed to search %s for '%s'", site, term)
 
-            # Extract job descriptions
-            logger.info("Extracting job descriptions...")
-            for job in scraper.jobs:
-                if "description" not in job or not job["description"]:
-                    description = scraper.extract_job_description(job["url"])
-                    job["description"] = description
+    workers = len(by_site) if max_workers is None else max_workers
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        futures = [executor.submit(run_site, tasks) for tasks in by_site.values()]
+        for future in futures:
+            future.result()
 
-            logger.info(f"Found {len(scraper.jobs)} jobs on {site} for term '{term}'")
+    return [job for batch in batches for job in batch]
 
-            jobs += scraper.jobs
 
-    return jobs
+def find_jobs(searches: Iterable[str]) -> list[dict]:
+    """Return jobs in search term and configured board order."""
+    return find_jobs_parallel(searches)
 
 
 def remove_duplicates(jobs: list[dict]) -> list[dict]:

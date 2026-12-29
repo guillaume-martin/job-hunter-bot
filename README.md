@@ -241,6 +241,11 @@ trulyremote:
 
 Valid site names: `104`, `remoteok`, `remotive`, `trulyremote`, `workingnomads`, `weworkremotely`
 
+The bot searches different boards in parallel. Each board processes search terms
+in order to avoid overlapping cache updates. Results follow the order of
+`searches` and then `sites`, so a faster board gets no priority during
+deduplication. If a search fails, the bot logs the board and term and continues.
+
 > If the file is missing, the bot falls back to built-in defaults. Per-scraper location sections are optional — each scraper uses sensible defaults when omitted.
 
 #### LLM Configuration

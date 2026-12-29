@@ -1,3 +1,7 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Event
+from unittest.mock import Mock
+
 import src.job_search as job_search
 
 
@@ -113,38 +117,90 @@ def test_jobs_to_html_contails_job_data():
     assert "href='https://acme.com/job1'" in result
 
 
-def test_find_jobs_calls_scrapers(monkeypatch):
-    """find_jobs should call the configured scrapers and return combined results"""
-    # setup
-    calls: list[tuple[str, str]] = []
-    fake_sites = ["siteA", "siteB"]
+def test_find_jobs_overlaps_sites_and_preserves_result_order(monkeypatch):
+    """The faster board can finish both terms while the first board is busy."""
+    both_started = Barrier(2, timeout=5)
+    fast_finished = Event()
+    first_104_finished = Event()
+    calls: dict[str, list[str]] = {"104": [], "fast": []}
 
     class FakeScraper:
         def __init__(self, site):
             self.site = site
-
-        def get_jobs(self, term):
-            calls.append((self.site, term))
             self.jobs = []
 
+        def get_jobs(self, term):
+            calls[self.site].append(term)
+            if term == "python":
+                both_started.wait()
+                if self.site == "104":
+                    assert fast_finished.wait(timeout=5)
+                    first_104_finished.set()
+            elif self.site == "fast":
+                fast_finished.set()
+            else:
+                assert first_104_finished.is_set()
+            self.jobs.append({"url": f"{self.site}/{term}", "description": "ready"})
+
         def remove_older_jobs(self, days_threshold):
-            pass
+            assert days_threshold == job_search.Config.SINCE
 
-    def fake_get_scraper(site):
-        return FakeScraper(site)
+    monkeypatch.setattr(job_search, "get_scraper", FakeScraper)
+    monkeypatch.setattr(job_search.Config, "SITES", [104, "fast"])
+    jobs = job_search.find_jobs(["python", "sql"])
 
-    search = ["python", "sql"]
+    assert calls == {"104": ["python", "sql"], "fast": ["python", "sql"]}
+    assert [job["url"] for job in jobs] == [
+        "104/python",
+        "fast/python",
+        "104/sql",
+        "fast/sql",
+    ]
 
-    # Patch job_search module-level symbols that find_jobs uses
-    monkeypatch.setattr(job_search, "get_scraper", fake_get_scraper)
-    monkeypatch.setattr(job_search.Config, "SITES", fake_sites)
 
-    # Exercise
-    job_search.find_jobs(searches=search)
+def test_find_jobs_keeps_other_results_after_failure(monkeypatch, caplog):
+    def get_scraper(site):
+        scraper = Mock()
 
-    # Verify
-    expected_calls = [(s, t) for t in search for s in fake_sites]
-    assert calls == expected_calls
+        def get_jobs(term):
+            if site == "first" and term == "python":
+                raise RuntimeError("unavailable")
+            scraper.jobs = [{"url": f"{site}/{term}"}]
+
+        scraper.get_jobs = get_jobs
+        scraper.extract_job_description.side_effect = lambda url: f"details: {url}"
+        return scraper
+
+    monkeypatch.setattr(job_search, "get_scraper", get_scraper)
+    monkeypatch.setattr(job_search.Config, "SITES", ["first", "second"])
+    jobs = job_search.find_jobs(["python", "sql"])
+
+    assert [job["description"] for job in jobs] == [
+        "details: second/python",
+        "details: first/sql",
+        "details: second/sql",
+    ]
+    assert "first" in caplog.text and "python" in caplog.text
+
+
+def test_find_jobs_parallel_limits_workers(monkeypatch):
+    executor = Mock(wraps=ThreadPoolExecutor)
+    monkeypatch.setattr(job_search, "ThreadPoolExecutor", executor)
+    monkeypatch.setattr(
+        job_search, "_run_site_scraper", lambda site, term: [{"url": site}]
+    )
+    monkeypatch.setattr(job_search.Config, "SITES", ["first", "second"])
+    jobs = job_search.find_jobs_parallel(["python"], max_workers=1)
+
+    assert jobs == [{"url": "first"}, {"url": "second"}]
+    executor.assert_called_once_with(max_workers=1)
+
+
+def test_find_jobs_empty_inputs(monkeypatch):
+    monkeypatch.setattr(job_search.Config, "SITES", ["first"])
+    assert job_search.find_jobs([]) == []
+    monkeypatch.setattr(job_search.Config, "SITES", [])
+    assert job_search.find_jobs(["python"]) == []
 
 
 def test_save_jobs_to_file_create_file(tmp_path, monkeypatch):
